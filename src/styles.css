@@ -161,8 +161,16 @@ select {
 }
 
 .notes {
-  padding-top: 1rem;
   border-top: 1px solid var(--border);
+}
+
+.notes summary {
+  min-width: 44px;
+  min-height: 44px;
+  padding-block: 0.5rem;
+  color: var(--primary);
+  cursor: pointer;
+  font-weight: 600;
 }
 
 @media (max-width: 36rem) {
@@ -254,6 +262,18 @@ select {
 
 .repaired-color .swatch {
   width: 44px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .repair-transition {
+    animation: repair-color 200ms ease-out;
+  }
+}
+
+@keyframes repair-color {
+  from {
+    background-color: var(--original-color);
+  }
 }
 
 .compare-arrow {

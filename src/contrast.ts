@@ -119,3 +119,9 @@ export function repairContrast(input: string | Oklch, background: string, target
 export function oklchCss({ l, c, h }: Oklch): string {
   return `oklch(${l} ${c} ${h ?? 0})`;
 }
+
+export function shouldWarnAboutDarkenedYellow(hex: string, repaired: Oklch): boolean {
+  const { l, c, h } = toOklch(hex)!;
+  // Approximate the change in appearance for yellows that move substantially darker.
+  return h !== undefined && h >= 80 && h <= 115 && c >= 0.04 && l - repaired.l >= 0.1;
+}

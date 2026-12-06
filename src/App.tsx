@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { contrastRatio, normalizeHex, oklchCss } from './contrast';
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import { contrastRatio, normalizeHex, oklchCss, shouldWarnAboutDarkenedYellow } from './contrast';
 import {
   canRepair, parsePalette, repairPaletteColor, updateContrastSettings,
   type HexField, type PaletteColor, type PaletteState,
@@ -71,6 +71,7 @@ export function App() {
     colors: [],
   }, targets.map(({ value }) => value)));
   const { background, target, colors } = palette;
+  const [restoredRepairs] = useState(() => new Set(colors.map(({ repaired }) => repaired)));
   const [newColor, setNewColor] = useState(() => hexField(initialColor));
   const nextId = useRef(Math.max(0, ...colors.map(({ id }) => id)) + 1);
   const [bulkInput, setBulkInput] = useState('');
@@ -211,6 +212,7 @@ export function App() {
                   ? `< ${target.toFixed(2)}`
                   : rounded;
                 const repairedCss = color.repaired && oklchCss(color.repaired);
+                const warnAboutColor = color.repaired && shouldWarnAboutDarkenedYellow(color.hex, color.repaired);
 
                 return (
                   <li className="palette-row" key={color.id}>
@@ -230,7 +232,11 @@ export function App() {
                           <span className="compare-arrow" aria-hidden="true">→</span>
                           <div className="repaired-color">
                             <span>直した色</span>
-                            <span className="swatch" style={{ backgroundColor: repairedCss }} title={repairedCss} />
+                            <span
+                              className={restoredRepairs.has(color.repaired) ? 'swatch' : 'swatch repair-transition'}
+                              style={{ backgroundColor: repairedCss, '--original-color': color.hex } as CSSProperties}
+                              title={repairedCss}
+                            />
                           </div>
                         </>
                       )}
@@ -266,6 +272,7 @@ export function App() {
                     </div>
                     <p className="repair-message" role="status">
                       {color.repairFailed && 'この色味では届きません。背景色を変えるか、色の役割を変えてください。'}
+                      {warnAboutColor && '黄色系の色は、大きく暗くすると茶色やオリーブ色に見えることがあります。'}
                     </p>
                   </li>
                 );
@@ -285,10 +292,11 @@ export function App() {
 
         <PaletteExport colors={colors} />
 
-        <section className="notes" aria-labelledby="notes-title">
-          <h2 id="notes-title">色の見やすさについて</h2>
-          <p>背景と文字の明るさが近いほど、文字は読みにくくなります。色を直すときは、色味を保ちながら明るさを調整します。</p>
-        </section>
+        <details className="notes">
+          <summary>色の見やすさについて</summary>
+          <p>背景と文字の明るさの差をコントラスト比で表します。比が大きいほど見分けやすくなります。目安は通常の文字で 4.5:1、大きな文字で 3:1、より読みやすさを重視する場合は 7:1 です。</p>
+          <p>修理では色相と鮮やかさを保ち、選んだ基準に届くまで明るさだけを変えます。</p>
+        </details>
       </main>
     </>
   );
