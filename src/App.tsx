@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import type { Oklch } from 'culori';
 import { contrastRatio, normalizeHex, oklchCss, repairContrast } from './contrast';
+import { updateContrastSettings, type HexField, type PaletteColor, type PaletteState } from './palette';
 
 const white = '#FFFFFF';
 const black = '#000000';
@@ -10,13 +10,6 @@ const targets = [
   { value: 3, label: 'AA 大きな文字（3:1）' },
   { value: 7, label: 'AAA（7:1）' },
 ];
-
-type HexField = { hex: string; draft: string };
-type PaletteColor = HexField & {
-  id: number;
-  repaired?: Oklch;
-  failedFor?: { background: string; target: number };
-};
 
 function hexField(hex: string): HexField {
   return { hex, draft: hex };
@@ -67,11 +60,25 @@ function ColorField({
 }
 
 export function App() {
-  const [background, setBackground] = useState(() => hexField(white));
-  const [target, setTarget] = useState(targets[0].value);
+  const [{ background, target, colors }, setPalette] = useState<PaletteState>(() => ({
+    background: hexField(white),
+    target: targets[0].value,
+    colors: [],
+  }));
   const [newColor, setNewColor] = useState(() => hexField(initialColor));
-  const [colors, setColors] = useState<PaletteColor[]>([]);
   const [nextId, setNextId] = useState(1);
+
+  function setBackground(field: HexField) {
+    setPalette((current) => updateContrastSettings(current, { background: field }));
+  }
+
+  function setTarget(target: number) {
+    setPalette((current) => updateContrastSettings(current, { target }));
+  }
+
+  function setColors(update: (colors: PaletteColor[]) => PaletteColor[]) {
+    setPalette((current) => ({ ...current, colors: update(current.colors) }));
+  }
 
   function addColor(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -80,18 +87,21 @@ export function App() {
     setNextId(nextId + 1);
   }
 
-  function updateColor(id: number, update: (color: PaletteColor) => PaletteColor) {
-    setColors((current) => current.map((color) => color.id === id ? update(color) : color));
+  function updateColor(id: number, update: (color: PaletteColor, state: PaletteState) => PaletteColor) {
+    setPalette((current) => ({
+      ...current,
+      colors: current.colors.map((color) => color.id === id ? update(color, current) : color),
+    }));
   }
 
   function repairColor(id: number) {
-    updateColor(id, (color) => {
-      const result = repairContrast(color.repaired ?? color.hex, background.hex, target);
+    updateColor(id, (color, { background, target }) => {
+      const result = repairContrast(color.hex, background.hex, target);
       if (result.status === 'repaired') {
-        return { ...color, repaired: result.color, failedFor: undefined };
+        return { ...color, repaired: result.color, repairFailed: undefined };
       }
       if (result.status === 'unreachable') {
-        return { ...color, failedFor: { background: background.hex, target } };
+        return { ...color, repairFailed: true };
       }
       return color;
     });
@@ -139,7 +149,6 @@ export function App() {
                 const displayedRatio = !passes && Number(rounded) >= target
                   ? `< ${target.toFixed(2)}`
                   : rounded;
-                const failed = color.failedFor?.background === background.hex && color.failedFor.target === target;
                 const repairedCss = color.repaired && oklchCss(color.repaired);
 
                 return (
@@ -195,7 +204,7 @@ export function App() {
                       </div>
                     </div>
                     <p className="repair-message" role="status">
-                      {failed && 'この色味では届きません。背景色を変えるか、色の役割を変えてください。'}
+                      {color.repairFailed && 'この色味では届きません。背景色を変えるか、色の役割を変えてください。'}
                     </p>
                   </li>
                 );

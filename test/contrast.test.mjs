@@ -5,6 +5,7 @@ import { createServer } from 'vite';
 
 let vite;
 let contrast;
+let updateContrastSettings;
 
 before(async () => {
   vite = await createServer({
@@ -13,6 +14,7 @@ before(async () => {
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   contrast = await vite.ssrLoadModule('/src/contrast.ts');
+  ({ updateContrastSettings } = await vite.ssrLoadModule('/src/palette.ts'));
 });
 
 after(async () => {
@@ -85,4 +87,40 @@ test('leaves passing colors alone and reports unreachable targets', () => {
   assert.deepEqual(contrast.repairContrast('#0000FF', '#FFFFFF', 4.5), { status: 'already-passing' });
   assert.deepEqual(contrast.repairContrast('#FF0000', '#FFFFFF', 4.5), { status: 'unreachable' });
   assert.deepEqual(contrast.repairContrast('#777777', '#777777', 7), { status: 'unreachable' });
+});
+
+test('changing the background or target clears every repair result and keeps the original colors', () => {
+  const background = { hex: '#FFFFFF', draft: '#FFFFFF' };
+  const target = 4.5;
+  const originals = [
+    { id: 1, hex: '#777777', draft: '#777' },
+    { id: 2, hex: '#9090B0', draft: '#9090B0' },
+    { id: 3, hex: '#FF0000', draft: '#FF0000' },
+  ];
+  const state = {
+    background,
+    target,
+    colors: [
+      ...originals.slice(0, 2).map((color) => {
+        const result = contrast.repairContrast(color.hex, background.hex, target);
+        assert.equal(result.status, 'repaired');
+        return { ...color, repaired: result.color };
+      }),
+      { ...originals[2], repairFailed: true },
+    ],
+  };
+
+  for (const change of [
+    { background: { hex: '#000000', draft: '#000' } },
+    { target: 7 },
+  ]) {
+    const changed = updateContrastSettings(state, change);
+    assert.deepEqual(changed, { background, target, ...change, colors: originals });
+    assert.deepEqual(updateContrastSettings(changed, { background, target }).colors, originals);
+  }
+
+  const sameBackground = { hex: background.hex, draft: '#fff' };
+  const unchanged = updateContrastSettings(state, { background: sameBackground, target });
+  assert.equal(unchanged.background, sameBackground);
+  assert.equal(unchanged.colors, state.colors);
 });
