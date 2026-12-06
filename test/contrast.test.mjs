@@ -47,6 +47,19 @@ test('normalizes only opaque three- or six-digit HEX colors', () => {
 const toOklch = converter('oklch');
 const toLinearRgb = converter('lrgb');
 
+test('warns when a yellow repair darkens enough to change its appearance', () => {
+  const { repairContrast, shouldWarnAboutDarkenedYellow } = contrast;
+  const yellow = '#E0D080';
+  const yellowRepair = repairContrast(yellow, '#FFFFFF', 4.5);
+  const grayRepair = repairContrast('#DDDDDD', '#FFFFFF', 4.5);
+
+  assert.equal(yellowRepair.status, 'repaired');
+  assert.equal(grayRepair.status, 'repaired');
+  assert.equal(shouldWarnAboutDarkenedYellow(yellow, yellowRepair.color), true);
+  assert.equal(shouldWarnAboutDarkenedYellow(yellow, toOklch(yellow)), false);
+  assert.equal(shouldWarnAboutDarkenedYellow('#DDDDDD', grayRepair.color), false);
+});
+
 function expectRepair(foreground, background, target, direction) {
   const original = toOklch(foreground);
   const result = contrast.repairContrast(foreground, background, target);
