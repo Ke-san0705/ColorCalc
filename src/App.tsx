@@ -1,6 +1,11 @@
-import { useState, type FormEvent } from 'react';
-import { contrastRatio, normalizeHex, oklchCss, repairContrast } from './contrast';
-import { updateContrastSettings, type HexField, type PaletteColor, type PaletteState } from './palette';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { contrastRatio, normalizeHex, oklchCss } from './contrast';
+import {
+  canRepair, parsePalette, repairPaletteColor, updateContrastSettings,
+  type HexField, type PaletteColor, type PaletteState,
+} from './palette';
+import { loadPalette, savePalette } from './palette-storage';
+import { PaletteExport } from './PaletteExport';
 
 const white = '#FFFFFF';
 const black = '#000000';
@@ -60,19 +65,27 @@ function ColorField({
 }
 
 export function App() {
-  const [{ background, target, colors }, setPalette] = useState<PaletteState>(() => ({
+  const [palette, setPalette] = useState<PaletteState>(() => loadPalette({
     background: hexField(white),
     target: targets[0].value,
     colors: [],
-  }));
+  }, targets.map(({ value }) => value)));
+  const { background, target, colors } = palette;
   const [newColor, setNewColor] = useState(() => hexField(initialColor));
-  const [nextId, setNextId] = useState(1);
+  const nextId = useRef(Math.max(0, ...colors.map(({ id }) => id)) + 1);
+  const [bulkInput, setBulkInput] = useState('');
+  const [bulkNotice, setBulkNotice] = useState<{ added: number; invalid: string[] }>();
+  const [lastRepair, setLastRepair] = useState<Map<number, { before: PaletteColor; after: PaletteColor }>>();
+
+  useEffect(() => savePalette(palette), [palette]);
 
   function setBackground(field: HexField) {
+    if (field.hex !== background.hex) setLastRepair(undefined);
     setPalette((current) => updateContrastSettings(current, { background: field }));
   }
 
   function setTarget(target: number) {
+    setLastRepair(undefined);
     setPalette((current) => updateContrastSettings(current, { target }));
   }
 
@@ -83,8 +96,20 @@ export function App() {
   function addColor(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!normalizeHex(newColor.draft)) return;
-    setColors((current) => [...current, { ...hexField(newColor.hex), id: nextId }]);
-    setNextId(nextId + 1);
+    appendColors([newColor.hex]);
+  }
+
+  function appendColors(hexes: string[]) {
+    const added = hexes.map((hex) => ({ ...hexField(hex), id: nextId.current++ }));
+    if (added.length) setColors((current) => [...current, ...added]);
+  }
+
+  function addBulkColors(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const { colors, invalid } = parsePalette(bulkInput);
+    appendColors(colors);
+    setBulkNotice({ added: colors.length, invalid });
+    setBulkInput(invalid.join('\n'));
   }
 
   function updateColor(id: number, update: (color: PaletteColor, state: PaletteState) => PaletteColor) {
@@ -94,17 +119,30 @@ export function App() {
     }));
   }
 
-  function repairColor(id: number) {
-    updateColor(id, (color, { background, target }) => {
-      const result = repairContrast(color.hex, background.hex, target);
-      if (result.status === 'repaired') {
-        return { ...color, repaired: result.color, repairFailed: undefined };
-      }
-      if (result.status === 'unreachable') {
-        return { ...color, repairFailed: true };
-      }
-      return color;
+  function repairAll() {
+    const changes = new Map<number, { before: PaletteColor; after: PaletteColor }>();
+    const repaired = colors.map((color) => {
+      if (!canRepair(color, palette)) return color;
+      const after = repairPaletteColor(color, palette);
+      if (after !== color) changes.set(color.id, { before: color, after });
+      return after;
     });
+    if (changes.size) {
+      setPalette({ ...palette, colors: repaired });
+      setLastRepair(changes);
+    }
+  }
+
+  function restoreColor(color: PaletteColor): PaletteColor {
+    const change = lastRepair?.get(color.id);
+    if (!change || color.hex !== change.after.hex || color.repaired !== change.after.repaired
+      || color.repairFailed !== change.after.repairFailed) return color;
+    return { ...change.before, draft: color.draft };
+  }
+
+  function undoRepairAll() {
+    setColors((current) => current.map(restoreColor));
+    setLastRepair(undefined);
   }
 
   return (
@@ -136,6 +174,29 @@ export function App() {
           <form className="add-color" onSubmit={addColor}>
             <ColorField id="new-color" label="追加する色" field={newColor} onChange={setNewColor} />
             <button className="add-button" type="submit" disabled={!normalizeHex(newColor.draft)}>色を追加</button>
+          </form>
+
+          <form className="field" onSubmit={addBulkColors}>
+            <label htmlFor="bulk-colors">まとめて追加</label>
+            <p className="muted field-hint" id="bulk-hint">HEX をカンマまたは改行で区切って貼り付けてください。</p>
+            <textarea
+              id="bulk-colors"
+              aria-describedby="bulk-hint"
+              rows={3}
+              value={bulkInput}
+              spellCheck={false}
+              onChange={(event) => {
+                setBulkInput(event.currentTarget.value);
+                setBulkNotice(undefined);
+              }}
+            />
+            <button className="fit-button" type="submit" disabled={!bulkInput.trim()}>まとめて追加</button>
+            <div role="status" className="field-hint bulk-notice">
+              {bulkNotice && <p>{bulkNotice.added} 色を追加しました。</p>}
+              {!!bulkNotice?.invalid.length && (
+                <p className="field-error">追加できなかった値（{bulkNotice.invalid.length} 件） {bulkNotice.invalid.join('、')}</p>
+              )}
+            </div>
           </form>
 
           {colors.length === 0 ? (
@@ -182,8 +243,8 @@ export function App() {
                       <div className="button-row">
                         <button
                           type="button"
-                          disabled={passes || !normalizeHex(color.draft) || !normalizeHex(background.draft)}
-                          onClick={() => repairColor(color.id)}
+                          disabled={!canRepair(color, palette)}
+                          onClick={() => updateColor(color.id, repairPaletteColor)}
                         >
                           修理
                         </button>
@@ -214,20 +275,15 @@ export function App() {
         </section>
 
         <section className="actions" aria-label="一括操作">
-          <button className="repair" type="button" disabled>
+          {colors.some((color) => restoreColor(color) !== color) && (
+            <button type="button" onClick={undoRepairAll}>一括修理を元に戻す</button>
+          )}
+          <button className="repair" type="button" disabled={!colors.some((color) => canRepair(color, palette))} onClick={repairAll}>
             不合格を全部直す
           </button>
         </section>
 
-        <section className="panel" aria-labelledby="export-title">
-          <h2 id="export-title">書き出し</h2>
-          <div className="export-formats" role="group" aria-label="書き出し形式">
-            <button type="button" disabled>CSS変数</button>
-            <button type="button" disabled>Tailwind v4</button>
-            <button type="button" disabled>Tailwind v3</button>
-          </div>
-          <p className="muted">パレットに色があると、ここにコードが並びます。</p>
-        </section>
+        <PaletteExport colors={colors} />
 
         <section className="notes" aria-labelledby="notes-title">
           <h2 id="notes-title">色の見やすさについて</h2>

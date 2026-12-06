@@ -296,3 +296,63 @@ select {
   height: 0;
   margin-top: -0.75rem;
 }
+
+.actions {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.repair:disabled {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--muted);
+}
+
+.field textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.25rem;
+  resize: vertical;
+  font: inherit;
+  font-weight: 400;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.field-hint {
+  font-weight: 400;
+}
+
+.fit-button {
+  justify-self: start;
+}
+
+.bulk-notice:empty {
+  display: none;
+}
+
+.bulk-notice {
+  overflow-wrap: anywhere;
+}
+
+.export-formats [aria-selected="true"] {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--bg);
+}
+
+.export-panel {
+  min-width: 0;
+}
+
+.export-code {
+  overflow: auto;
+  margin: 0 0 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.25rem;
+  background: var(--bg);
+  font-size: 1rem;
+}
